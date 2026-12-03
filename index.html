@@ -81,6 +81,16 @@
 
     <div class="group">
       <h2><span class="n">4</span>コードの書き方</h2>
+      <div class="seg" data-name="template">
+        <button data-v="plain" class="on">ドット絵だけ（dot.c）</button>
+        <button data-v="kadai">曲つき（kadai.c の形）</button>
+      </div>
+      <div id="themeBox" hidden>
+        <label class="field block">テーマ曲（MML。ふしMML の出力をそのまま貼れます）
+          <textarea id="theme" rows="4" spellcheck="false"></textarea>
+        </label>
+        <p class="hint">kadai フォルダに置く形（<code>#include "../mml/mml_lib.h"</code>）で出します。曲が流れながらキャラが自動で動きます。</p>
+      </div>
       <div class="seg" data-name="notation">
         <button data-v="macro" class="on">色の名前（#define）</button>
         <button data-v="number">数字そのまま</button>
@@ -90,7 +100,7 @@
         <button data-v="number">番号も表示（%3d）</button>
       </div>
       <div id="animOpts" hidden>
-        <div class="seg" data-name="anim">
+        <div class="seg" data-name="anim" id="animSeg">
           <button data-v="enter" class="on">Enterで次のコマ</button>
           <button data-v="auto">自動で動く</button>
         </div>

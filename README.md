@@ -11,6 +11,7 @@ https://dot-c-code.vercel.app
   - 色の名前（`#define _ 159` / `K 233` …、背景は `_`）か、数字そのまま
   - 四角（`"\e[48;5;%dm  \e[0m"`）か、番号も表示（`%3d`）
   - コマを足すとアニメ（`dot[N][H][W]`、Enter で次へ／`usleep` で自動）
+  - 曲つき（課題の `kadai.c` の形）：テーマ曲の MML（[ふしMML](https://fushi-mml.vercel.app) の出力をそのまま貼れる）を `mml_to_wav` で鳴らしながら、キャラが自動で動く。`#include "../mml/mml_lib.h"`、`FRAMES` / `LOOPS` / `SPEED` つき。色の名前は mml_lib.h の `SR` `PI` `UC` と重ならないようにしてある
 - 色は xterm 256 色の 16〜255 番（0〜15 は端末の設定で変わるので既定では使わない）
 
 ```sh

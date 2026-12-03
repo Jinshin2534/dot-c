@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { xtermRgb, buildPalette, nearestIndex, allIndices } from '../src/lib/xterm.js';
@@ -131,6 +131,28 @@ describe('codegen', () => {
     const nums = [...out.matchAll(/\x1b\[48;5;(\d+)m/g)].map((m) => +m[1]);
     expect(nums).toEqual(SUDACHI);
     expect(out.split('\n').length - 1).toBe(16);
+  });
+
+  const MML_LIB = process.env.MML_LIB
+    ?? '/Users/nokokoro/Documents/portfolio/assets/inbox/06_design_sources/Lessons/基礎プログラミング/kiso-prog2-09-1203/mml/mml_lib.h';
+  const hasMml = hasGcc && existsSync(MML_LIB);
+  it.runIf(hasMml).each(combos)('kadai.c 形式: $notation / $cell が本物の mml_lib.h でコンパイルでき、曲とコマが出る', ({ notation, cell }) => {
+    // 色を120色使って2文字の名前まで出す（SR / PI / UC とぶつからないこと）
+    const many = Uint8Array.from({ length: 16 * 16 }, (_, i) => 16 + (i % 120));
+    const frames = [Uint8Array.from(SUDACHI), many];
+    const src = generateC({ frames, W: 16, H: 16, notation, cell, template: 'kadai', delayMs: 1, loops: 4, theme: 'char theme[] =\n  "T150 @4 O5 L8"  // 前半\n  "C D E"\n  ;' });
+    expect(src).toContain('#include "../mml/mml_lib.h"');
+    expect(src).not.toMatch(/#define (SR|PI|UC) /);
+    const root = mkdtempSync(join(tmpdir(), 'kadai-'));
+    mkdirSync(join(root, 'mml')); mkdirSync(join(root, 'kadai'));
+    copyFileSync(MML_LIB, join(root, 'mml', 'mml_lib.h'));
+    const dir = join(root, 'kadai');
+    writeFileSync(join(dir, 'kadai.c'), src.replace('afplay theme.wav &', 'true'));
+    execFileSync('gcc', ['-Wall', '-Werror', 'kadai.c', '-o', 'kadai', '-lm'], { cwd: dir, stdio: 'pipe' });
+    const out = execFileSync(join(dir, 'kadai'), { cwd: dir }).toString();
+    expect(existsSync(join(dir, 'theme.wav'))).toBe(true);
+    const nums = [...out.matchAll(/\x1b\[48;5;(\d+)m/g)].map((m) => +m[1]);
+    expect(nums).toEqual([...SUDACHI, ...many, ...SUDACHI, ...many]);
   });
 
   it.runIf(hasGcc).each(['enter', 'auto'])('アニメ(%s): コマが順番に出る', (anim) => {

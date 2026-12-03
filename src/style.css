@@ -176,3 +176,11 @@ summary { cursor: pointer; color: var(--dim); }
 .frame .mv { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: flex-end; }
 .frame .mv button { position: static; width: 20px; height: 18px; font-size: 10px; background: rgba(0,0,0,.65); }
 .frame .mv button:disabled { opacity: .25; cursor: default; }
+
+.field.block { flex-direction: column; align-items: stretch; }
+.field.block textarea {
+  width: 100%; box-sizing: border-box; font: 13px/1.5 var(--mono); margin-top: 6px;
+  padding: 8px; border: 1px solid var(--line); border-radius: 5px; resize: vertical;
+  background: #121212; color: var(--text);
+}
+#themeBox .hint code { font-size: 12px; }

@@ -1,7 +1,7 @@
 import { xtermRgb, buildPalette, allIndices } from './lib/xterm.js';
 import { coverRect, fitHeight, resampleBox, adjust } from './lib/image.js';
 import { mapToPalette, limitedPalette } from './lib/quantize.js';
-import { generateC, assignMacros } from './lib/codegen.js';
+import { generateC, assignMacros, DEFAULT_THEME } from './lib/codegen.js';
 import { SAMPLE } from './sample.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14,6 +14,7 @@ const state = {
   bright: 0, contrast: 0, sat: 0,
   notation: 'macro', cell: 'square', anim: 'enter', delay: 300,
   fileName: 'dot.c', comment: true, grid: true, animMode: false,
+  template: 'plain', theme: DEFAULT_THEME,
   ...saved,
 };
 /** @type {{canvas: HTMLCanvasElement, data: ImageData}[]} */
@@ -215,8 +216,11 @@ function run() {
   const has = frames.length > 0;
   $('empty').hidden = has || !!stream;
   $('preview').hidden = !has && !stream;
-  $('animOpts').hidden = frames.length < 2;
-  $('delayRow').hidden = state.anim !== 'auto';
+  const kadai = state.template === 'kadai';
+  $('themeBox').hidden = !kadai;
+  $('animOpts').hidden = !kadai && frames.length < 2;
+  $('animSeg').hidden = kadai;
+  $('delayRow').hidden = !kadai && state.anim !== 'auto';
   if (!has) {
     result = null;
     $('code').textContent = '';
@@ -233,10 +237,13 @@ function run() {
     frames: result.idx, W, H,
     notation: state.notation, cell: state.cell, anim: state.anim, delayMs: state.delay,
     fileName: state.fileName, comment: state.comment,
+    template: state.template, theme: state.theme,
   });
   $('code').textContent = code;
   const base = baseName();
-  $('cmd').textContent = `gcc ${base}.c -o ${base} && ./${base}`;
+  $('cmd').textContent = state.template === 'kadai'
+    ? `cd kadai && gcc ${base}.c -o ${base} && ./${base}`
+    : `gcc ${base}.c -o ${base} && ./${base}`;
 
   const used = assignMacros(result.idx, W, H);
   $('legend').innerHTML = used.slice(0, 80).map((m) => {
@@ -392,10 +399,15 @@ document.querySelectorAll('.seg[data-name]').forEach((seg) => {
     const v = e.target.dataset.v;
     if (!v) return;
     state[seg.dataset.name] = v;
+    if (seg.dataset.name === 'template') {
+      if (v === 'kadai' && (!state.fileName || state.fileName === 'dot.c')) state.fileName = 'kadai.c';
+      if (v === 'plain' && state.fileName === 'kadai.c') state.fileName = 'dot.c';
+    }
     syncInputs();
     update();
   });
 });
+$('theme').addEventListener('input', (e) => { state.theme = e.target.value; update(); });
 $('fileName').addEventListener('input', (e) => { state.fileName = e.target.value; update(); });
 
 function markPreset() {
@@ -414,6 +426,7 @@ function syncInputs() {
   for (const k of ['bright', 'contrast', 'sat']) { $(k).value = state[k]; $(k + 'Out').textContent = state[k]; }
   $('delay').value = state.delay; $('delayOut').textContent = `${state.delay}ms`;
   $('fileName').value = state.fileName;
+  if ($('theme').value !== state.theme) $('theme').value = state.theme;
   document.querySelectorAll('.seg[data-name]').forEach((seg) => {
     [...seg.children].forEach((b) => b.classList.toggle('on', b.dataset.v === state[seg.dataset.name]));
   });
