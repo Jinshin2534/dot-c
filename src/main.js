@@ -57,9 +57,14 @@ function alertLine(msg) {
   $('info').textContent = msg;
 }
 
+async function loadFiles(files) {
+  files = [...files].filter((f) => f && f.type.startsWith('image/'));
+  if (files.length > 1 && !state.animMode) setAnimMode(true); // 何枚か選んだらアニメにする
+  files.sort((a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
+  for (const f of files) await loadFile(f);
+}
 $('file').addEventListener('change', (e) => {
-  const files = [...e.target.files];
-  (async () => { for (const f of files) await loadFile(f); })();
+  loadFiles(e.target.files);
   e.target.value = '';
 });
 document.addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('drag'); });
@@ -67,7 +72,7 @@ document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.b
 document.addEventListener('drop', async (e) => {
   e.preventDefault();
   document.body.classList.remove('drag');
-  for (const f of e.dataTransfer.files) await loadFile(f);
+  await loadFiles(e.dataTransfer.files);
 });
 document.addEventListener('paste', async (e) => {
   for (const item of e.clipboardData.items) if (item.type.startsWith('image/')) await loadFile(item.getAsFile());
@@ -75,7 +80,6 @@ document.addEventListener('paste', async (e) => {
 
 $('sample').addEventListener('click', () => {
   state.animMode = SAMPLE.length > 1;
-  $('animMode').checked = state.animMode;
   state.W = 16; state.H = 16; state.lock = false;
   frames = SAMPLE.map((rows) => {
     const c = document.createElement('canvas');
@@ -132,8 +136,8 @@ function liveTick() {
 $('camOpen').addEventListener('click', openCamera);
 $('camClose').addEventListener('click', () => { stopCamera(); update(); });
 $('camFlip').addEventListener('click', () => { facing = facing === 'user' ? 'environment' : 'user'; openCamera(); });
-$('shoot').addEventListener('click', () => {
-  if (!video.videoWidth) return;
+function shootOnce() {
+  if (!video.videoWidth) return false;
   addSource(toSource(video, video.videoWidth, video.videoHeight, facing === 'user'));
   $('stage-flash')?.remove();
   const fl = document.createElement('div');
@@ -141,7 +145,37 @@ $('shoot').addEventListener('click', () => {
   fl.className = 'flash';
   document.querySelector('.stage').append(fl);
   setTimeout(() => fl.remove(), 300);
+  return true;
+}
+$('shoot').addEventListener('click', () => {
+  if (!shootOnce()) return;
   if (!state.animMode) stopCamera();
+  update();
+});
+
+// 連写: 3秒数えてから、N枚を一定間隔で撮る
+let bursting = false;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+$('burst').addEventListener('click', async () => {
+  if (bursting) { bursting = false; return; }
+  const n = Math.max(2, Math.min(30, Math.round(+$('burstN').value || 4)));
+  const gap = Math.max(100, Math.min(5000, (+$('burstGap').value || 0.5) * 1000));
+  bursting = true;
+  const btn = $('burst'), cd = $('countdown');
+  btn.textContent = '■ やめる';
+  cd.hidden = false;
+  for (let c = 3; c > 0 && bursting; c--) { cd.textContent = c; await wait(1000); }
+  for (let i = 0; i < n && bursting && stream; i++) {
+    cd.textContent = `${i + 1} / ${n}`;
+    shootOnce();
+    if (i < n - 1) await wait(gap);
+  }
+  bursting = false;
+  cd.hidden = true;
+  btn.textContent = '▶ 3秒後に連写';
+  // 撮ったコマを動きの速さそのままで見られるように
+  if (state.anim === 'auto') state.delay = Math.round(gap / 50) * 50 || 50;
+  syncInputs();
   update();
 });
 
@@ -263,9 +297,18 @@ function draw(conv, k, live = false) {
 }
 
 // ---------- コマ一覧 ----------
+function moveFrame(i, d) {
+  const j = i + d;
+  if (j < 0 || j >= frames.length) return;
+  [frames[i], frames[j]] = [frames[j], frames[i]];
+  renderFrames();
+  update();
+}
 function renderFrames() {
   const box = $('frames');
   box.innerHTML = '';
+  $('framesHead').hidden = !state.animMode || frames.length === 0;
+  $('framesCount').textContent = `${frames.length}コマ${frames.length === 1 ? '（もう1枚以上足すと動きます）' : ''}`;
   if (frames.length < 2 && !state.animMode) return;
   frames.forEach((f, i) => {
     const el = document.createElement('div');
@@ -279,7 +322,17 @@ function renderFrames() {
     del.addEventListener('click', () => { frames.splice(i, 1); renderFrames(); update(); });
     const num = document.createElement('span');
     num.textContent = i + 1;
-    el.append(t, num, del);
+    const mv = document.createElement('div');
+    mv.className = 'mv';
+    for (const [label, d, title] of [['◀', -1, '前へ'], ['▶', 1, '後ろへ']]) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.title = title;
+      b.disabled = (d < 0 && i === 0) || (d > 0 && i === frames.length - 1);
+      b.addEventListener('click', () => moveFrame(i, d));
+      mv.append(b);
+    }
+    el.append(t, num, del, mv);
     box.append(el);
   });
 }
@@ -312,7 +365,18 @@ bindCheck('dither', 'dither');
 bindCheck('system', 'system');
 bindCheck('comment', 'comment');
 bindCheck('grid', 'grid');
-bindCheck('animMode', 'animMode', () => { if (!state.animMode && frames.length > 1) frames = [frames[frames.length - 1]]; renderFrames(); });
+function setAnimMode(on) {
+  state.animMode = on;
+  if (!on && frames.length > 1) frames = [frames[frames.length - 1]];
+  syncInputs();
+  renderFrames();
+  update();
+}
+$('modeSeg').addEventListener('click', (e) => {
+  const v = e.target.dataset.v;
+  if (v) setAnimMode(v === 'anim');
+});
+$('clearFrames').addEventListener('click', () => { frames = []; renderFrames(); update(); });
 
 const bindRange = (id, key, fmt = (v) => v) => $(id).addEventListener('input', (e) => { state[key] = +e.target.value; $(id + 'Out').textContent = fmt(state[key]); update(); });
 const colorsFmt = (v) => (v >= ALL ? 'ぜんぶ' : `${v}色まで`);
@@ -323,7 +387,7 @@ bindRange('sat', 'sat');
 bindRange('delay', 'delay', (v) => `${v}ms`);
 $('resetAdj').addEventListener('click', () => { state.bright = state.contrast = state.sat = 0; syncInputs(); update(); });
 
-document.querySelectorAll('.seg').forEach((seg) => {
+document.querySelectorAll('.seg[data-name]').forEach((seg) => {
   seg.addEventListener('click', (e) => {
     const v = e.target.dataset.v;
     if (!v) return;
@@ -342,12 +406,15 @@ function syncInputs() {
   $('wRange').value = state.W;
   $('h').value = state.H;
   $('h').disabled = state.lock;
-  for (const k of ['lock', 'dither', 'system', 'comment', 'grid', 'animMode']) $(k).checked = state[k];
+  for (const k of ['lock', 'dither', 'system', 'comment', 'grid']) $(k).checked = state[k];
+  [...$('modeSeg').children].forEach((b) => b.classList.toggle('on', (b.dataset.v === 'anim') === state.animMode));
+  $('animHint').hidden = !state.animMode;
+  $('burstBox').hidden = !state.animMode;
   $('colors').value = state.colors; $('colorsOut').textContent = colorsFmt(state.colors);
   for (const k of ['bright', 'contrast', 'sat']) { $(k).value = state[k]; $(k + 'Out').textContent = state[k]; }
   $('delay').value = state.delay; $('delayOut').textContent = `${state.delay}ms`;
   $('fileName').value = state.fileName;
-  document.querySelectorAll('.seg').forEach((seg) => {
+  document.querySelectorAll('.seg[data-name]').forEach((seg) => {
     [...seg.children].forEach((b) => b.classList.toggle('on', b.dataset.v === state[seg.dataset.name]));
   });
   markPreset();
@@ -395,4 +462,4 @@ syncInputs();
 update();
 
 // ヘッドレス検証用
-window.__app = { state, get frames() { return frames; }, get result() { return result; }, addSource, toSource, update };
+window.__app = { state, setAnimMode, get frames() { return frames; }, get result() { return result; }, addSource, toSource, update };
