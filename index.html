@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ドットC — 写真をCのドット絵に</title>
+<meta name="description" content="写真やカメラの画像を、ターミナルに表示できるC言語のドット絵コードに変換します。解像度・色数は自由に変えられます。" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'><rect width='4' height='4' fill='%2387ffff'/><rect x='1' y='1' width='2' height='2' fill='%2300af00'/><rect x='1' y='1' width='1' height='1' fill='%23121212'/></svg>" />
+<link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+<header class="top">
+  <h1><span class="logo" aria-hidden="true"></span>ドットC</h1>
+  <p>写真を、ターミナルで動くCのドット絵に。</p>
+</header>
+
+<main class="layout">
+  <section class="panel controls">
+    <div class="group">
+      <h2><span class="n">1</span>画像を入れる</h2>
+      <div class="row">
+        <label class="btn primary">画像をえらぶ<input id="file" type="file" accept="image/*" hidden /></label>
+        <button id="camOpen" class="btn">カメラで撮る</button>
+      </div>
+      <p class="hint">ドラッグ＆ドロップ、貼り付け（⌘V / Ctrl+V）でもOK</p>
+      <div id="camBox" class="cam" hidden>
+        <video id="video" playsinline muted></video>
+        <div class="row">
+          <button id="shoot" class="btn primary">● 撮る</button>
+          <button id="camFlip" class="btn">切り替え</button>
+          <button id="camClose" class="btn ghost">とじる</button>
+        </div>
+        <p class="hint">右の画面は、いま撮るとこうなる、の見本です</p>
+      </div>
+      <label class="check"><input id="animMode" type="checkbox" /> アニメにする（入れるたびにコマを足す）</label>
+      <div id="frames" class="frames"></div>
+    </div>
+
+    <div class="group">
+      <h2><span class="n">2</span>大きさ（ドットの数）</h2>
+      <div class="presets" id="presets"></div>
+      <div class="size">
+        <label>横 <input id="w" type="number" min="2" max="128" value="16" /></label>
+        <span>×</span>
+        <label>縦 <input id="h" type="number" min="2" max="128" value="16" /></label>
+      </div>
+      <input id="wRange" type="range" min="2" max="128" value="16" aria-label="横のドット数" />
+      <label class="check"><input id="lock" type="checkbox" /> 縦は写真の比率に合わせる（オフなら真ん中を切り抜き）</label>
+      <p id="widthWarn" class="warn" hidden></p>
+    </div>
+
+    <div class="group">
+      <h2><span class="n">3</span>色</h2>
+      <label class="slider">色の数 <output id="colorsOut"></output>
+        <input id="colors" type="range" min="2" max="65" value="12" />
+      </label>
+      <label class="check"><input id="dither" type="checkbox" /> ディザ（点を混ぜて中間の色を出す）</label>
+      <label class="check"><input id="system" type="checkbox" /> 0〜15番の色も使う（端末の設定で色が変わります）</label>
+      <details>
+        <summary>明るさ・コントラスト・あざやかさ</summary>
+        <label class="slider">明るさ <output id="brightOut">0</output><input id="bright" type="range" min="-100" max="100" value="0" /></label>
+        <label class="slider">コントラスト <output id="contrastOut">0</output><input id="contrast" type="range" min="-100" max="100" value="0" /></label>
+        <label class="slider">あざやかさ <output id="satOut">0</output><input id="sat" type="range" min="-100" max="100" value="0" /></label>
+        <button id="resetAdj" class="btn ghost small">もとに戻す</button>
+      </details>
+    </div>
+
+    <div class="group">
+      <h2><span class="n">4</span>コードの書き方</h2>
+      <div class="seg" data-name="notation">
+        <button data-v="macro" class="on">色の名前（#define）</button>
+        <button data-v="number">数字そのまま</button>
+      </div>
+      <div class="seg" data-name="cell">
+        <button data-v="square" class="on">四角（スペース2個）</button>
+        <button data-v="number">番号も表示（%3d）</button>
+      </div>
+      <div id="animOpts" hidden>
+        <div class="seg" data-name="anim">
+          <button data-v="enter" class="on">Enterで次のコマ</button>
+          <button data-v="auto">自動で動く</button>
+        </div>
+        <label class="slider" id="delayRow" hidden>1コマの時間 <output id="delayOut">300ms</output>
+          <input id="delay" type="range" min="50" max="1000" step="50" value="300" />
+        </label>
+      </div>
+      <div class="row">
+        <label class="field">ファイル名 <input id="fileName" type="text" value="dot.c" spellcheck="false" /></label>
+        <label class="check"><input id="comment" type="checkbox" checked /> 説明コメント</label>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel output">
+    <div class="stage">
+      <div id="empty" class="empty">
+        <p>ここにドット絵が出ます</p>
+        <button id="sample" class="btn">見本（すだちくん）で試す</button>
+      </div>
+      <canvas id="preview" hidden></canvas>
+    </div>
+    <div class="meta">
+      <span id="info"></span>
+      <label class="check small"><input id="grid" type="checkbox" checked /> マス目</label>
+    </div>
+    <div id="legend" class="legend"></div>
+
+    <div class="codebar">
+      <code id="cmd">gcc dot.c -o dot && ./dot</code>
+      <div class="row">
+        <button id="copy" class="btn primary">コピー</button>
+        <button id="save" class="btn">.c を保存</button>
+      </div>
+    </div>
+    <pre id="code" class="code" tabindex="0"></pre>
+  </section>
+</main>
+<footer class="foot">画像はブラウザの中だけで処理し、どこにも送りません。</footer>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
